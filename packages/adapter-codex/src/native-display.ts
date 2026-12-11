@@ -155,7 +155,7 @@ class Parser {
       const text = single(this.argument()), alphabet: Record<string, string> = { R: 'ℝ', C: 'ℂ', N: 'ℕ', Z: 'ℤ', Q: 'ℚ', P: 'ℙ' };
       return plain(Object.hasOwn(alphabet, text) ? alphabet[text]! : fail());
     }
-    const accents: Record<string, string> = { hat: '\u0302', widehat: '\u0302', bar: '\u0304', tilde: '\u0303', vec: '\u20d7', dot: '\u0307', ddot: '\u0308' };
+    const accents: Record<string, string> = { hat: '\u0302', widehat: '\u0302', bar: '\u0304', tilde: '\u0303', widetilde: '\u0303', vec: '\u20d7', dot: '\u0307', ddot: '\u0308' };
     if (Object.hasOwn(accents, name)) {
       const text = single(this.argument());
       if (!grapheme(text) || !text.trim() || !width(text)) fail();

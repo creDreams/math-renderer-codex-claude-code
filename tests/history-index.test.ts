@@ -41,13 +41,13 @@ test('parser revision rebuilds unchanged old environment answers and persists th
   // Simulate the previous derived index: unchanged files already scanned, but
   // no environment formulas indexed. Do not modify the original session logs.
   await first.scan(); await first.close();
-  const legacy = first.databaseFile.replace('history-v4-', 'history-v3-');
+  const legacy = first.databaseFile.replace('history-v5-', 'history-v4-');
   await writeFile(legacy, await readFile(first.databaseFile));
   const db = new DatabaseSync(legacy); db.exec('DELETE FROM formulas; DELETE FROM messages'); db.close();
   const previous = await readFile(legacy);
   await rm(first.databaseFile);
   const rebuilt = f.open();
-  assert.match(rebuilt.databaseFile, /history-v4-/);
+  assert.match(rebuilt.databaseFile, /history-v5-/);
   await rebuilt.scan(); renders(await rebuilt.resolve(screen(source)), source);
   assert.equal(rebuilt.metrics.indexedMessages, 1, 'code and non-assistant environments are not indexed');
   assert.deepEqual(await readFile(legacy), previous, 'the legacy derived database is not opened or changed');

@@ -62,7 +62,7 @@ export class HistoryIndex {
     mkdirSync(cacheDirectory, { recursive: true });
     // Parser revision: rebuild unchanged historical answers when supported
     // display syntax changes. This cache is derived; Codex logs stay untouched.
-    this.databaseFile = path.join(cacheDirectory, `history-${adapter?.version ?? (inlineMath ? INLINE_GRAMMAR + '-v4' : 'v4')}-${hash(this.directory).slice(0, 20)}.sqlite`);
+    this.databaseFile = path.join(cacheDirectory, `history-${adapter?.version ?? (inlineMath ? INLINE_GRAMMAR + '-v5' : 'v5')}-${hash(this.directory).slice(0, 20)}.sqlite`);
     const connect = () => {
       const db = new DatabaseSync(this.databaseFile);
       try {
