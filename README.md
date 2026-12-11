@@ -6,7 +6,7 @@
 
 Keep your existing terminal and run `codex` or `claude` as usual. This Windows add-on detects supported formulas in assistant replies and renders them in place. Select a formula to reveal and copy its original source; clear the selection to restore rendering.
 
-Current version: **0.2.0-preview.33** · **Windows x64** · [MIT](LICENSE).
+Current version: **0.2.0-preview.34** · **Windows x64** · [MIT](LICENSE).
 
 ## Before and after
 
@@ -22,19 +22,20 @@ These are real Windows Terminal captures of synthetic Codex-style and Claude-sty
 
 ## Install and use
 
-1. Download the [Windows x64 installer](https://github.com/creDreams/math-renderer-codex-claude-code/releases/download/v0.2.0-preview.33/AgentMath-0.2.0-preview.33-Setup.exe) and install **Agent Math**, the companion application. A [portable ZIP](https://github.com/creDreams/math-renderer-codex-claude-code/releases/download/v0.2.0-preview.33/AgentMath-0.2.0-preview.33-windows-x64.zip) is also available: extract it completely and run `AgentMath.exe`.
+1. Download the [Windows x64 installer](https://github.com/creDreams/math-renderer-codex-claude-code/releases/download/v0.2.0-preview.34/AgentMath-0.2.0-preview.34-Setup.exe) and install **Agent Math**, the companion application. A [portable ZIP](https://github.com/creDreams/math-renderer-codex-claude-code/releases/download/v0.2.0-preview.34/AgentMath-0.2.0-preview.34-windows-x64.zip) is also available: extract it completely and run `AgentMath.exe`.
 2. Start Agent Math, then use Codex or Claude Code in Windows Terminal as usual. For Claude mathematical code blocks and optional Codex inline formulas, enable **Inline and unmarked math (preview)** (`行内与无标记公式（预览）`) in the system tray menu. This option is off by default.
 3. Keep the complete formula visible. Rendering starts after its assistant source is available locally. Drag-select a formula to expose the source, or pause the add-on from the tray to see all original text.
 
 No Node.js, npm, browser, Tabby, or separate LaTeX installation is needed for the packaged application. Existing agent sessions can continue. Closing the status window leaves the application running in the tray; choose **Exit** there to stop it.
 
-[All releases](https://github.com/creDreams/math-renderer-codex-claude-code/releases) · [SHA-256 checksums](https://github.com/creDreams/math-renderer-codex-claude-code/releases/download/v0.2.0-preview.33/SHA256SUMS.txt). The current preview is unsigned.
+[All releases](https://github.com/creDreams/math-renderer-codex-claude-code/releases) · [SHA-256 checksums](https://github.com/creDreams/math-renderer-codex-claude-code/releases/download/v0.2.0-preview.34/SHA256SUMS.txt). The current preview is unsigned.
 
 ## What it supports
 
 | Content | Behavior |
 | --- | --- |
 | Codex LaTeX display blocks | Renders `\[...\]`, `$$...$$`, and supported `equation`, `align`, `gather`, and related environments after source verification |
+| Codex `/btw` and `/side` | Supports the 0.175 side-by-side conversation layout, with independent source verification and image bounds for each column |
 | Claude mathematical code blocks | With preview enabled, recognizes supported unmarked math, custom functions, compound subscripts, continued equalities, and short annotations |
 | Explicit Claude math | Handles supported display delimiters and `math` / `latex` / `tex` blocks |
 | Codex inline formulas | Optional preview for explicit inline math and selected unmarked expressions when they fit the original physical line |
@@ -47,7 +48,7 @@ Claude unmarked math support currently targets mathematical code blocks. Arbitra
 
 An incomplete, clipped, ambiguous, unsupported, or oversized expression remains as text. Rendering preserves the terminal's original line count, so dense matrices and long inline expressions may not fit. Already readable Unicode formulas may keep their native terminal layout. An unsupported independent expression does not prevent neighboring valid expressions from rendering.
 
-Tested locally with Windows Terminal **1.24.12741.0**, Codex **0.166.0**, and Claude Code **2.1.317**, with an opaque background and one display/DPI. Transparent terminals, mixed-DPI/multiple-display setups, WSL/SSH sessions, elevated terminals, and other terminal applications have not been validated. [Detailed validation and limits](docs/windows-validation.md).
+Local validation uses Windows Terminal **1.24.12741.0**, Codex **0.166.0 / 0.175.0**, and Claude Code **2.1.317**, with an opaque background and one display/DPI. The current `/btw` desktop checks replay the 0.175 layout in an independent window without making new model requests. Transparent terminals, mixed-DPI/multiple-display setups, WSL/SSH sessions, elevated terminals, and other terminal applications have not been validated. [Detailed validation and limits](docs/windows-validation.md).
 
 ## How it works
 

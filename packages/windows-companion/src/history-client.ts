@@ -1,5 +1,6 @@
 import { Worker } from 'node:worker_threads';
 import type { HistoryResolution } from '../../adapter-codex/src/history-index.js';
+import type {PanelRange, PanelHistoryResolution} from './panels.js';
 
 /** Small RPC bridge; SQLite, discovery and source validation stay off renderer. */
 export class HistoryClient {
@@ -23,11 +24,11 @@ export class HistoryClient {
     this.worker.on('error', fail);
     this.worker.on('exit', () => fail(new Error('History worker exited')));
   }
-  resolve(text: string, leadingContext?: string): Promise<HistoryResolution> {
+  resolve(text: string, leadingContext?: string, panels?: PanelRange[]): Promise<PanelHistoryResolution> {
     const id = ++this.next;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.worker.postMessage({ type: 'resolve', id, text, leadingContext });
+      this.worker.postMessage({ type: 'resolve', id, text, leadingContext, panels });
     });
   }
 }

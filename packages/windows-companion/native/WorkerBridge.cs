@@ -59,6 +59,7 @@ namespace AgentMath {
                         line = json.Serialize(new { type = "analyze", id = capture.Id,
                             text = capture.Text, rowHeight = capture.RowHeight, width = capture.Width,
                             leadingContext = capture.LeadingContext,
+                            panels = capture.Panels,
                             foreground = capture.Foreground, background = capture.Background });
                     }
                     input.WriteLine(line);
@@ -120,6 +121,11 @@ namespace AgentMath {
                     formula.height > (formula.endRow - formula.startRow + 1) * capture.RowHeight ||
                     String.IsNullOrEmpty(formula.png) || formula.png.Length > 2800000 ||
                     !System.Text.RegularExpressions.Regex.IsMatch(formula.imageId ?? "", "^[0-9a-f]{64}$")) return false;
+                if (capture.Panels != null) {
+                    bool inside = false;
+                    foreach (var panel in capture.Panels) if (formula.startRow >= panel.startRow && formula.endRow <= panel.endRow && formula.width <= panel.width) inside = true;
+                    if (!inside) return false;
+                }
                 if (formula.kind != null && formula.kind != "inline") return false;
                 if (formula.kind == "inline") {
                     if (!capture.InlineMath || formula.startRow != formula.endRow || formula.startColumn < 0 ||

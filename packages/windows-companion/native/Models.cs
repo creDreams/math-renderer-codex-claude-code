@@ -10,17 +10,20 @@ namespace AgentMath {
         public string[] Lines;
         public Rectangle[] Rows, Selection;
         public bool InlineMath;
+        public bool Framed;
         public bool UniformBackground;
         public double DisplayBackgroundMs;
         public Dictionary<string, bool> DisplayBackgrounds = new Dictionary<string, bool>();
         public Dictionary<string, Rectangle> InlineSlots = new Dictionary<string, Rectangle>();
         public double RowHeight, Width;
+        public PanelRange[] Panels;
         public DateTime CapturedAt;
 
         // A full-text key may change as the user types. Reuse is permitted only
         // when ALL assistant candidates and their boundaries remain identical.
         // Geometry and pane identity must also agree; formula-only reuse is unsafe.
         internal bool CanReuse(RenderResult result) {
+            if (Panels != null || result.Source != null && result.Source.Panels != null) return PanelProof(result, false) != null;
             var source = result.Source;
             if (source == null || Hwnd != source.Hwnd || Pane != source.Pane || LeadingContext != source.LeadingContext ||
                 Foreground != source.Foreground || Background != source.Background ||
@@ -33,7 +36,7 @@ namespace AgentMath {
                 if (range.startRow < 0 || range.endRow < range.startRow || range.endRow >= Lines.Length) return false;
                 bool history = ClaudeViewport.Contains(source.Lines, range.startRow, range.endRow) && ClaudeViewport.Contains(Lines, range.startRow, range.endRow);
                 if (IsAssistantLine(source.Lines[range.startRow])) starts.Add(range.startRow);
-                else if (!history && (range.startRow != 0 || String.IsNullOrEmpty(LeadingContext))) return false;
+                else if (!history && !Framed && (range.startRow != 0 || String.IsNullOrEmpty(LeadingContext))) return false;
                 for (int row = range.startRow; row <= range.endRow; row++)
                     if (Lines[row] != source.Lines[row]) return false;
                 // A changed prompt must not extend the assistant candidate.
@@ -55,6 +58,7 @@ namespace AgentMath {
         // newer snapshot is being checked. The original deadline is unchanged;
         // appended prose never becomes source evidence for another formula.
         internal RenderResult CarryForward(RenderResult result) {
+            if (Panels != null || result.Source != null && result.Source.Panels != null) return PanelProof(result, true);
             var source = result.Source;
             var anchors = result.VerifiedRanges ?? result.SourceRanges;
             if (source == null || result.State != "matched" || result.Formulas == null ||
@@ -70,7 +74,7 @@ namespace AgentMath {
             if (last < first) return null;
             var oldLines = CleanLines(source.Lines);
             string before = "";
-            if (!IsAssistantLine(oldLines[first])) {
+            if (!IsAssistantLine(oldLines[first]) && !Framed) {
                 if (first != 0 || String.IsNullOrEmpty(source.LeadingContext)) return null;
                 var context = CleanText(source.LeadingContext);
                 if (!context.EndsWith("\n")) return null;
@@ -87,6 +91,10 @@ namespace AgentMath {
             int anchor = current.IndexOf(prefix, StringComparison.Ordinal);
             if (anchor < 0 || (anchor > 0 && current[anchor - 1] != '\n') ||
                 current.IndexOf(prefix, anchor + 1, StringComparison.Ordinal) >= 0) return null;
+            if (Framed) {
+                int prompt = current.LastIndexOf("\n› ", StringComparison.Ordinal);
+                if (prompt < 0 || anchor + prefix.Length > prompt) return null;
+            }
             // Unverified candidates (including Codex's animated Working line)
             // are not source evidence for these images. A newer worker result
             // still replaces this proof immediately, including ambiguity or
@@ -123,6 +131,47 @@ namespace AgentMath {
             return line.StartsWith("• ", StringComparison.Ordinal) || line.StartsWith("● ", StringComparison.Ordinal) ||
                 line.StartsWith("⏺ ", StringComparison.Ordinal);
         }
+        private Capture PanelCapture(int index) {
+            var p = Panels[index]; int count = p.endRow - p.startRow + 1;
+            var lines = new string[count]; var rows = new Rectangle[count];
+            Array.Copy(Lines, p.startRow, lines, 0, count); Array.Copy(Rows, p.startRow, rows, 0, count);
+            string header = index > 0 ? lines[0] : "";
+            string key = String.Join("\n", lines);
+            foreach (var row in rows) key += "\0" + row.ToString();
+            return new Capture { Hwnd = Hwnd, Pane = Pane + ":side:" + index + ":" + header, Key = key,
+                Lines = lines, Rows = rows, Text = String.Join("\r\n", lines), LeadingContext = "",
+                Foreground = Foreground, Background = Background, RowHeight = RowHeight, Width = p.width, InlineMath = InlineMath, Framed = true };
+        }
+        private RenderResult PanelProof(RenderResult result, bool carry) {
+            var previous = result.Source;
+            if (previous == null || Panels == null || previous.Panels == null || Panels.Length != previous.Panels.Length ||
+                result.State != "matched" || result.Formulas == null) return null;
+            var images = new List<WorkerFormula>();
+            for (int index = 0; index < Panels.Length; index++) {
+                var p = previous.Panels[index]; var current = PanelCapture(index); var old = previous.PanelCapture(index);
+                var formulas = new List<WorkerFormula>(); var candidates = new List<SourceRange>(); var verified = new List<SourceRange>();
+                foreach (var f in result.Formulas) if (f.startRow >= p.startRow && f.endRow <= p.endRow) formulas.Add(Rebase(f, -p.startRow));
+                if (formulas.Count == 0) continue;
+                foreach (var r in result.SourceRanges ?? new SourceRange[0]) if (r.startRow >= p.startRow && r.endRow <= p.endRow)
+                    candidates.Add(new SourceRange { startRow = r.startRow - p.startRow, endRow = r.endRow - p.startRow });
+                foreach (var r in result.VerifiedRanges ?? result.SourceRanges ?? new SourceRange[0]) if (r.startRow >= p.startRow && r.endRow <= p.endRow)
+                    verified.Add(new SourceRange { startRow = r.startRow - p.startRow, endRow = r.endRow - p.startRow });
+                var local = new RenderResult { Key = old.Key, State = result.State, Source = old, Formulas = formulas.ToArray(),
+                    SourceRanges = candidates.ToArray(), VerifiedRanges = verified.ToArray(), ReceivedAt = result.ReceivedAt };
+                var proof = current.CanReuse(local) ? local : carry ? current.CarryForward(local) : null;
+                if (proof == null) { if (!carry) return null; continue; }
+                foreach (var f in proof.Formulas) images.Add(Rebase(f, Panels[index].startRow));
+            }
+            if (images.Count == 0) return null;
+            return new RenderResult { Key = Key, State = "matched", Source = this, Formulas = images.ToArray(),
+                SourceRanges = new SourceRange[0], VerifiedRanges = new SourceRange[0], ReceivedAt = result.ReceivedAt,
+                RetryAfterMs = result.RetryAfterMs, Metrics = result.Metrics };
+        }
+        private static WorkerFormula Rebase(WorkerFormula f, int offset) {
+            return new WorkerFormula { startRow = f.startRow + offset, endRow = f.endRow + offset,
+                imageId = f.imageId, png = f.png, width = f.width, height = f.height, kind = f.kind,
+                startColumn = f.startColumn, endColumn = f.endColumn, visibleText = f.visibleText, offsetY = f.offsetY };
+        }
         private static string[] CleanLines(string[] lines) {
             var clean = new string[lines.Length];
             for (int row = 0; row < lines.Length; row++) clean[row] = lines[row].TrimEnd();
@@ -133,6 +182,7 @@ namespace AgentMath {
         }
     }
     public sealed class SourceRange { public int startRow, endRow; }
+    public sealed class PanelRange { public int startRow, endRow; public double width; }
     public sealed class WorkerFormula {
         public int startRow, endRow, width, height, startColumn, endColumn, offsetY;
         public string imageId, png, kind, visibleText;

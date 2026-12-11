@@ -109,6 +109,20 @@ internal static class WorkerBridgeTests {
                     bridge.Failed && bridge.Latest == null);
             }
         }
+        foreach (var mode in new[] { "panel-left", "panel-right", "panel-crossing", "panel-wide" }) {
+            using (var bridge = new WorkerBridge(args[0], mode)) {
+                var capture = Snapshot(12);
+                capture.Lines = new[] { "• Parent", "  x^2", "• Child", "  y^2" };
+                capture.Text = String.Join("\r\n", capture.Lines);
+                capture.Rows = new[] { new Rectangle(0,0,700,28),new Rectangle(0,28,700,28),
+                    new Rectangle(714,0,686,28),new Rectangle(714,28,686,28) };
+                capture.Panels = new[] { new PanelRange {startRow=0,endRow=1,width=700},new PanelRange {startRow=2,endRow=3,width=686} };
+                Wait(() => bridge.Ready); bridge.Send(capture);
+                Wait(() => bridge.Failed || bridge.Latest != null);
+                bool valid = mode == "panel-left" || mode == "panel-right";
+                Check("application column IPC validation: " + mode, valid ? !bridge.Failed && bridge.Latest.Formulas.Length == 1 : bridge.Failed && bridge.Latest == null);
+            }
+        }
         var blocked = new WorkerBridge(args[0], "blocked-input");
         try {
             Wait(() => blocked.Ready);

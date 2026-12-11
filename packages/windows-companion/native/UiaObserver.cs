@@ -69,6 +69,7 @@ namespace AgentMath {
         private readonly Dictionary<string, Dictionary<string, InlineSlot>> inlineRows = new Dictionary<string, Dictionary<string, InlineSlot>>();
         private readonly LinkedList<string> inlineOrder = new LinkedList<string>();
         private readonly UiaRows physicalRows = new UiaRows();
+        private readonly CodexSideViewport sideViewport = new CodexSideViewport();
         public volatile bool InlineMath;
         private static string InlineRowKey(string pane, string font, Rectangle row, string line) {
             // A terminal scroll changes Y, while the exact same row layout
@@ -136,8 +137,20 @@ namespace AgentMath {
             } catch { return null; }
         }
         private static bool ReadDisplayBackground(TextPattern pattern, TextPatternRange visible, Rectangle first, Rectangle last,
-            string background, out bool clear) {
+            string background, out bool clear, bool scoped = false) {
             clear = false;
+            if (scoped) {
+                // A multi-row UIA text range crosses the other application
+                // column between its endpoints. Check each rectangular row.
+                for (int y = first.Top; y < last.Bottom; y += first.Height) {
+                    var a = pattern.RangeFromPoint(new System.Windows.Point(first.Left + 1, y + first.Height / 2.0));
+                    var b = pattern.RangeFromPoint(new System.Windows.Point(first.Right - 1, y + first.Height / 2.0));
+                    a.ExpandToEnclosingUnit(TextUnit.Character); b.ExpandToEnclosingUnit(TextUnit.Character);
+                    a.MoveEndpointByRange(TextPatternRangeEndpoint.End, b, TextPatternRangeEndpoint.End);
+                    if (ColorValue(a.GetAttributeValue(TextPattern.BackgroundColorAttribute)) != background) return true;
+                }
+                clear = true; return true;
+            }
             // Claude paints its own selection as ANSI background colours. It
             // does not expose that selection through TextPattern.GetSelection.
             // Read the actual formula rows; any mixed/styled background stays
@@ -299,6 +312,12 @@ namespace AgentMath {
                         selection.Add(Rectangle.FromLTRB((int)Math.Floor(rect.Left), (int)Math.Floor(rect.Top),
                             (int)Math.Ceiling(rect.Right), (int)Math.Ceiling(rect.Bottom)));
             }
+            PanelRange[] panels = null; string[] panelLines; List<Rectangle> panelRows;
+            if (CodexSideViewport.HasHeader(lines)) {
+                if (!sideViewport.Read(pattern, visible, lines, rows, out panelLines, out panelRows, out panels)) { Hide("side-layout-pending"); return; }
+                lines = panelLines; rows = panelRows; leadingContext = ""; snapshotText = String.Join("\r\n", lines);
+                if (snapshotText.Length > 65536) { Hide("side-text-limit"); return; }
+            }
             var displayBackgrounds = new Dictionary<string, bool>();
             var surfaces = displayRequest;
             var surfaceWatch = Stopwatch.StartNew();
@@ -317,7 +336,7 @@ namespace AgentMath {
                 foreach (var target in surfaces.Targets) {
                     if (!target.Matches(lines) || target.Last >= rows.Count) continue;
                     bool clear;
-                    if (ReadDisplayBackground(pattern, visible, rows[target.First], rows[target.Last], bg, out clear))
+                    if (ReadDisplayBackground(pattern, visible, rows[target.First], rows[target.Last], bg, out clear, panels != null))
                         displayBackgrounds[target.Key] = clear;
                 }
             }
@@ -382,7 +401,7 @@ namespace AgentMath {
                 DisplayBackgroundMs = surfaceWatch.Elapsed.TotalMilliseconds,
                 DisplayBackgrounds = displayBackgrounds,
                 Foreground = fg, Background = bg, Rows = rows.ToArray(), RowHeight = rowHeight, Width = width,
-                InlineMath = InlineMath, InlineSlots = slots, CapturedAt = DateTime.UtcNow };
+                InlineMath = InlineMath, InlineSlots = slots, Panels = panels, CapturedAt = DateTime.UtcNow };
             Error = null; State = "observing";
         }
         public void Dispose() { stopped = true; wake.Set(); }

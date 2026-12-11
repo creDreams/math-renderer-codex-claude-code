@@ -4,12 +4,14 @@ import { MathRenderer } from '../../core/src/renderer.js';
 import { matchCodexText, type CodexSession, type MatchResult } from '../../adapter-codex/src/matcher.js';
 import { LruCache } from '../../core/src/lru.js';
 import { inlineOffset, readableInline } from './inline-typography.js';
+import type {PanelRange} from './panels.js';
 
 export interface AnalyzeRequest {
   type: 'analyze'; id: number; text: string; rowHeight: number; width: number;
   foreground: string; background: string;
   leadingContext?: string;
   inlineMath?: boolean;
+  panels?: PanelRange[];
 }
 export interface RenderedFormula {
   startRow: number; endRow: number; imageId: string; png: string; width: number; height: number;

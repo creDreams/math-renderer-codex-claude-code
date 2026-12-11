@@ -6,7 +6,7 @@
 
 继续使用现有终端，照常运行 `codex` 或 `claude`。插件以独立的 Windows 后台显示组件运行，将支持的公式显示为易读排版；拖选涉及公式时显示原文，复制仍取得终端源码，清除选区后恢复渲染。
 
-当前版本：**0.2.0-preview.33** · **Windows x64** · [MIT](LICENSE)。应用和托盘中的名称为 **Agent Math**。
+当前版本：**0.2.0-preview.34** · **Windows x64** · [MIT](LICENSE)。应用和托盘中的名称为 **Agent Math**。
 
 ## 使用前后对比
 
@@ -22,19 +22,20 @@
 
 ## 安装与使用
 
-1. 下载并运行 [Windows x64 安装包](https://github.com/creDreams/math-renderer-codex-claude-code/releases/download/v0.2.0-preview.33/AgentMath-0.2.0-preview.33-Setup.exe)。也可下载[便携 ZIP](https://github.com/creDreams/math-renderer-codex-claude-code/releases/download/v0.2.0-preview.33/AgentMath-0.2.0-preview.33-windows-x64.zip)，完整解压后运行 `AgentMath.exe`。
+1. 下载并运行 [Windows x64 安装包](https://github.com/creDreams/math-renderer-codex-claude-code/releases/download/v0.2.0-preview.34/AgentMath-0.2.0-preview.34-Setup.exe)。也可下载[便携 ZIP](https://github.com/creDreams/math-renderer-codex-claude-code/releases/download/v0.2.0-preview.34/AgentMath-0.2.0-preview.34-windows-x64.zip)，完整解压后运行 `AgentMath.exe`。
 2. 启动 Agent Math，然后照常在 Windows Terminal 中使用 Codex 或 Claude Code。Claude 无标记数学块及可选的 Codex 行内公式需要勾选托盘中的 **行内与无标记公式（预览）**，该选项默认关闭。
 3. 保持完整公式可见，助手消息写入本地记录后会自动核验、渲染。拖选公式可查看和复制原文；从托盘暂停组件可查看全部原始文字。
 
 无需安装 Node.js、npm、浏览器、Tabby 或独立 LaTeX 环境，无需重启现有 Agent 会话。关闭状态窗口后仍在托盘运行，完全停止请从托盘选择退出。
 
-[所有发布版本](https://github.com/creDreams/math-renderer-codex-claude-code/releases) · [SHA-256 校验文件](https://github.com/creDreams/math-renderer-codex-claude-code/releases/download/v0.2.0-preview.33/SHA256SUMS.txt)。当前为未签名预览版。
+[所有发布版本](https://github.com/creDreams/math-renderer-codex-claude-code/releases) · [SHA-256 校验文件](https://github.com/creDreams/math-renderer-codex-claude-code/releases/download/v0.2.0-preview.34/SHA256SUMS.txt)。当前为未签名预览版。
 
 ## 支持范围
 
 | 内容 | 行为 |
 | --- | --- |
 | Codex 显式块公式 | 支持 `\[...\]`、`$$...$$` 及 `equation`、`align`、`gather` 等环境 |
+| Codex `/btw`、`/side` | 支持 0.175 的左右会话布局，两列分别核验来源和显示位置 |
 | Claude 数学代码块 | 开启预览后支持无标准公式标签的数学区域、自定义函数、复合下标、连续等式与简短说明 |
 | Claude 显式公式 | 支持已有块分隔符及 `math` / `latex` / `tex` 代码块 |
 | Codex 行内公式 | 可选预览；需明确识别、完整位于同一物理行且空间足够 |
@@ -47,7 +48,7 @@ Claude 本轮无标记识别主要覆盖数学代码块，尚未扩展到普通�
 
 来源尚未落盘、公式残缺或被裁切、来源有歧义、表达式不支持、原位空间不足时保留原文。组件保持终端原有行数，因此密集矩阵或较长行内公式可能无法放下。已经易读的 Unicode 公式可能继续使用终端原字体。
 
-本机已验证 Windows Terminal **1.24.12741.0**、Codex **0.166.0**、Claude Code **2.1.317**，使用不透明背景、单显示器和单 DPI。透明背景、混合 DPI、多显示器、WSL/SSH、管理员终端及其他终端尚未验收。[完整验证记录与边界](docs/windows-validation.md)。
+本机验证使用 Windows Terminal **1.24.12741.0**、Codex **0.166.0 / 0.175.0**、Claude Code **2.1.317**，使用不透明背景、单显示器和单 DPI。`/btw` 的本轮桌面检查使用按 0.175 布局构造的独立回放，未重新发送实际模型请求。透明背景、混合 DPI、多显示器、WSL/SSH、管理员终端及其他终端尚未验收。[完整验证记录与边界](docs/windows-validation.md)。
 
 ## 工作方式与设置
 

@@ -17,6 +17,11 @@ await exec(path.join(process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET/Framewo
   ['/nologo', '/target:exe', '/codepage:65001', '/r:System.Drawing.dll', '/out:' + streaming,
     path.resolve('packages/windows-companion/native/Models.cs'), path.resolve('packages/windows-companion/native/ClaudeViewport.cs'), path.resolve('tests/native/StreamingProofTests.cs')], { windowsHide: true });
 console.log((await exec(streaming, [], { windowsHide: true })).stdout.trim());
+const panels = path.resolve('.cache/native-proof/PanelProofTests.exe');
+await exec(path.join(process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),
+  ['/nologo', '/target:exe', '/codepage:65001', '/r:System.Drawing.dll', '/out:' + panels,
+    path.resolve('packages/windows-companion/native/Models.cs'), path.resolve('packages/windows-companion/native/ClaudeViewport.cs'), path.resolve('tests/native/PanelProofTests.cs')], { windowsHide: true });
+console.log((await exec(panels, [], { windowsHide: true })).stdout.trim());
 const viewport = path.resolve('.cache/native-proof/ClaudeViewportTests.exe');
 await exec(path.join(process.env.WINDIR ?? 'C:\\Windows', 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),
   ['/nologo', '/target:exe', '/codepage:65001', '/r:System.Drawing.dll', '/r:System.Web.Extensions.dll', '/out:' + viewport,

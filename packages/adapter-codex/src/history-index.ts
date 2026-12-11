@@ -260,10 +260,10 @@ export class HistoryIndex {
     } finally { await handle.close(); }
   }
 
-  async resolve(text: string, leadingContext = '', signal?: AbortSignal): Promise<HistoryResolution> {
+  async resolve(text: string, leadingContext = '', signal?: AbortSignal, framed = false): Promise<HistoryResolution> {
     const started = performance.now(), revision = this.revision;
     const metrics = this.metrics;
-    const match = this.adapter?.match ?? matchCodexText;
+    const match = this.adapter?.match ?? ((text: string, sessions: CodexSession[], context: string, inline: boolean) => matchCodexText(text,sessions,context,inline,framed));
     const empty = match(text, [], leadingContext, this.inlineMath);
     const done = (match: MatchResult = empty, pending = false): HistoryResolution => ({ match: pending ? empty : match,
       pending, revision: this.revision, metrics: { ...metrics, sourceEntries: this.sources.size, sourceBytes: this.sources.bytes,
@@ -272,12 +272,12 @@ export class HistoryIndex {
     if (this.nativeLengths?.revision !== revision) this.nativeLengths = { revision,
       values: new Set((this.db.prepare('SELECT DISTINCT native_length AS n FROM formulas WHERE native_length>0').all() as { n: number }[])
         .map(row => Number(row.n))) };
-    const visible = this.adapter ? [] : findCodexVisibleMath(text, leadingContext);
+    const visible = this.adapter ? [] : findCodexVisibleMath(text, leadingContext, framed);
     const hashes = this.adapter ? this.adapter.visibleKeys(text, leadingContext, this.nativeLengths.values).map(hash) : [...new Set(visible.map(formula => formulaHash(formula.tex)))];
-    const inline = !this.adapter && this.inlineMath ? findCodexVisibleInlineMath(text, leadingContext) : [];
+    const inline = !this.adapter && this.inlineMath ? findCodexVisibleInlineMath(text, leadingContext, framed) : [];
     hashes.push(...inline.flatMap(span => inlinePresentationKeys(span).map(hash)));
-    if (!this.adapter && this.inlineMath) hashes.push(...findCodexVisibleInlineScriptKeys(text, leadingContext).map(hash));
-    const native = this.adapter ? [] : findCodexVisibleNativeKeys(text, leadingContext, this.nativeLengths.values);
+    if (!this.adapter && this.inlineMath) hashes.push(...findCodexVisibleInlineScriptKeys(text, leadingContext, framed).map(hash));
+    const native = this.adapter ? [] : findCodexVisibleNativeKeys(text, leadingContext, this.nativeLengths.values, framed);
     hashes.push(...native.map(hash));
     if (!hashes.length) return done();
     const digests = [...new Set(hashes)];

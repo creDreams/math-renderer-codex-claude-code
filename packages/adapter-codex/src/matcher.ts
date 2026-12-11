@@ -33,36 +33,36 @@ function textSnapshot(text: string): ScreenSnapshot {
   };
 }
 
-export function matchCodexText(text: string, sessions: CodexSession[], leadingContext = '', inlineMath = false) {
-  return matchCodex(textSnapshot(text), sessions, { leadingContext, allowClipped: true, inlineMath });
+export function matchCodexText(text: string, sessions: CodexSession[], leadingContext = '', inlineMath = false, framed = false) {
+  return matchCodex(textSnapshot(text), sessions, { leadingContext, allowClipped: true, inlineMath, framed });
 }
 
 /** Candidate hashes must use the same role and delimiter state as the matcher. */
-export function findCodexVisibleMath(text: string, leadingContext = '') {
+export function findCodexVisibleMath(text: string, leadingContext = '', framed = false) {
   const continuation = continuationSource(leadingContext);
-  return assistantRegions(textSnapshot(text), continuation?.heading)
+  return assistantRegions(textSnapshot(text), continuation?.heading, framed)
     .flatMap(screen => findDisplayMath(screen.text, screen.clippedStart ? continuation?.prefix : ''));
 }
-export function findCodexVisibleInlineMath(text: string, leadingContext = '') {
+export function findCodexVisibleInlineMath(text: string, leadingContext = '', framed = false) {
   const continuation = continuationSource(leadingContext);
-  return assistantRegions(textSnapshot(text), continuation?.heading).flatMap(screen => {
+  return assistantRegions(textSnapshot(text), continuation?.heading, framed).flatMap(screen => {
     const prefix = screen.clippedStart ? continuation?.prefix ?? '' : '';
     return findInlineMath(prefix + screen.text).filter(span => span.start >= prefix.length);
   });
 }
-export function findCodexVisibleInlineScriptKeys(text: string, leadingContext = '') {
+export function findCodexVisibleInlineScriptKeys(text: string, leadingContext = '', framed = false) {
   const continuation = continuationSource(leadingContext);
-  return assistantRegions(textSnapshot(text), continuation?.heading).flatMap(screen => {
+  return assistantRegions(textSnapshot(text), continuation?.heading, framed).flatMap(screen => {
     const prefix = screen.clippedStart ? continuation?.prefix ?? '' : '';
     const full = prefix + screen.text;
     return inlineScriptPresentationKeys(full, [...findDisplayMath(full), { start: 0, end: prefix.length }]);
   });
 }
-export function findCodexVisibleNativeKeys(text: string, leadingContext = '', lengths?: ReadonlySet<number>) {
+export function findCodexVisibleNativeKeys(text: string, leadingContext = '', lengths?: ReadonlySet<number>, framed = false) {
   const continuation = continuationSource(leadingContext);
   const keys = new Set<string>(), sizes = lengths ? [...lengths].sort((a, b) => a - b) : undefined;
   if (sizes && !sizes.length) return [];
-  for (const screen of assistantRegions(textSnapshot(text), continuation?.heading)) {
+  for (const screen of assistantRegions(textSnapshot(text), continuation?.heading, framed)) {
     if (!/[_^]/u.test(screen.text)) continue;
     // Native display overlays own complete physical rows. Enumerate only
     // whole-row spans with an indexed length, so wrapping and blank rows do
@@ -96,7 +96,7 @@ const compact = (text: string): string => text.normalize('NFC').replace(/\s+/gu,
 
 interface AssistantRegion {
   text: string; locations: (CellLocation | undefined)[]; startRow: number; endRow: number;
-  clippedStart: boolean; clippedEnd: boolean;
+  clippedStart: boolean; clippedEnd: boolean; framed?: boolean;
 }
 
 // Table rules are indented assistant content. Only an outer rule or the
@@ -165,13 +165,15 @@ function continuationSource(context: string): { heading: string; prefix: string 
 }
 
 /** Strict Codex TUI shape: column-zero bullet, two-cell continuation margin. */
-function assistantRegions(snapshot: ScreenSnapshot, heading?: string): AssistantRegion[] {
+function assistantRegions(snapshot: ScreenSnapshot, heading?: string, framed = false): AssistantRegion[] {
   const regions: AssistantRegion[] = [];
   const leading = snapshot.lines.find(x => x.text.trim());
   const continuation = !!heading && !!leading && leading.text.startsWith('  ') && !footer(leading.text);
-  for (let i = 0; i < snapshot.lines.length; i++) {
+  const frameStart = framed && /×.*\+\s*[›»]\s*$/.test(snapshot.lines[0]?.text ?? '') ? 1 : 0;
+  for (let i = frameStart; i < snapshot.lines.length; i++) {
     const first = snapshot.lines[i]!;
-    const clippedStart = i === 0 && continuation;
+    const clippedStart = i === frameStart && (continuation || framed &&
+      (!first.text.trim() || first.text.startsWith('  ')) && !footer(first.text));
     if (!first.text.startsWith('• ') && !clippedStart) continue;
     let text = '';
     let endRow = first.endRow;
@@ -179,15 +181,20 @@ function assistantRegions(snapshot: ScreenSnapshot, heading?: string): Assistant
     const locations: (CellLocation | undefined)[] = [];
     for (let j = i; j < snapshot.lines.length; j++) {
       const line = snapshot.lines[j]!;
+      // The application split pins its composer below a scrollable transcript.
+      // Reaching that composer (or its exact follow control) is a viewport
+      // edge, not evidence that the source answer has finished.
+      const follow = framed && /^ {3,}(?:New activity · ↓ (?:Back to bottom · esc|Bottom)|↓ (?:Back to bottom(?: · esc)?|Bottom))\s*$/.test(line.text);
+      if (follow) { clippedEnd = true; break; }
       if ((j > i && line.text.trim() && !line.text.startsWith('  ')) || footer(line.text)) {
-        clippedEnd = false; break;
+        clippedEnd = framed && line.text.startsWith('› '); break;
       }
       const margin = line.text ? 2 : 0;
       text += line.text.slice(margin) + '\n';
       locations.push(...line.locations.slice(margin), undefined);
       endRow = line.endRow;
     }
-    regions.push({ text, locations, startRow: first.startRow, endRow, clippedStart, clippedEnd });
+    regions.push({ text, locations, startRow: first.startRow, endRow, clippedStart, clippedEnd, framed });
   }
   return regions;
 }
@@ -224,7 +231,7 @@ function verifySourceForm(source: string, screen: AssistantRegion, heading?: str
       const start = compact(text.slice(0, block.start)).length, end = compact(text.slice(0, block.end)).length;
       return !proof.codeRanges.some(range => range.start < end && range.end > start);
     });
-  if (screen.clippedStart && (!heading || !assistantTextMatches(source, heading, 'prefix'))) return;
+  if (screen.clippedStart && (heading ? !assistantTextMatches(source, heading, 'prefix') : !screen.framed)) return;
   if (screen.clippedStart && leadingContext) {
     // Visibility controls placement, not how much source evidence is available.
     // Verify the actual text from the preceding role boundary through this
@@ -249,7 +256,8 @@ function verifySourceForm(source: string, screen: AssistantRegion, heading?: str
       return { approved: mapped, visible: shown, native: nativeDisplays(expanded, proof, prefix.length) };
     }
   }
-  const proof = assistantTextProof(source, screen.text, allowClipped && screen.clippedEnd ? 'prefix' : 'exact', approved);
+  const proof = assistantTextProof(source, screen.text, allowClipped && screen.clippedEnd ? 'prefix' : 'exact', approved) ??
+    (screen.framed && !screen.clippedEnd ? assistantTextProof(source, screen.text, 'suffix', approved) : undefined);
   if (proof) {
     const result = visibleSources(0, protectedBlocks(screen.text, proof));
     if (result) return { ...result, native: nativeDisplays(screen.text, proof) };
@@ -282,16 +290,17 @@ function verifySourceForm(source: string, screen: AssistantRegion, heading?: str
 /** Track source spans through the exact presentation proof. A matching substring
  * elsewhere in the answer cannot authorize a partial or different occurrence. */
 function verifiedInline(message: string, form: string, screen: AssistantRegion, allowClipped: boolean, leadingContext: string) {
-  if (screen.clippedStart && !leadingContext) return [];
+  if (screen.clippedStart && !leadingContext && !screen.framed) return [];
   const originals = new Map(findInlineMath(message).map(span => [compact(span.raw) + '\0' + span.tex, span]));
   const spans = findInlineMath(form).flatMap(span => {
     const original = originals.get(compact(span.raw) + '\0' + span.tex);
     return original ? [{ ...span, tex: original.tex }] : [];
   });
   if (!spans.length) return [];
-  const prefix = screen.clippedStart ? leadingContext.endsWith('\n') ? leadingContext : leadingContext + '\n' : '';
+  const prefix = screen.clippedStart && leadingContext ? leadingContext.endsWith('\n') ? leadingContext : leadingContext + '\n' : '';
   const full = prefix + screen.text;
-  const proof = assistantTextProof(form, full, allowClipped && screen.clippedEnd ? 'prefix' : 'exact', spans);
+  const proof = assistantTextProof(form, full, allowClipped && screen.clippedEnd ? 'prefix' : 'exact', spans) ??
+    (screen.framed && !screen.clippedEnd ? assistantTextProof(form, full, 'suffix', spans) : undefined);
   if (!proof?.trackedRanges?.length) return [];
   return expandCompactRanges(full, proof.trackedRanges).flatMap(range => {
     if (range.start < prefix.length) return [];
@@ -318,13 +327,60 @@ function verifiedFormulas(message: string, screen: AssistantRegion, cwd: string,
       if (result) return { ...result, inline: [] }; // table cell geometry needs separate validation
     }
   }
+  // Mermaid fences can become a box-drawn diagram. Its layout is not TeX
+  // evidence. Independently verify the complete prose/math suffix after that
+  // rendered region, retaining the actual assistant role and source heading.
+  // Never use this for generic code, or select a matching equation inside code.
+  for (const original of forms) for (const tables of [false, true]) {
+    const form = tables ? renderedTables(original) : original;
+    if (tables && form === original) continue;
+    const anchor = screen.clippedStart ? heading : screen.text.split('\n').find(line => line.trim());
+    if ((!anchor || !assistantTextMatches(form, anchor, 'prefix')) && !(screen.framed && screen.clippedStart && !heading)) continue;
+    const prefix = screen.clippedStart ? leadingContext : '';
+    const full = tables ? withoutTableRules(prefix + screen.text) : prefix + screen.text;
+    for (const range of findCodeRanges(form)) {
+      const code = form.slice(range.start, range.end);
+      if (!/^ {0,3}(`{3,}|~{3,})mermaid[ \t]*\n[\s\S]*\n\1\s*$/.test(code)) continue;
+      const tail = form.slice(range.end).trimStart();
+      if (!tail || !findDisplayMath(tail).length) continue;
+      // Start only after a real diagram bottom border. Require meaningful
+      // exact prose before the first formula, not a formula-only suffix.
+      const first = findDisplayMath(tail)[0]!;
+      if ((tail.slice(0, first.start).match(/\p{L}/gu)?.length ?? 0) < 24) continue;
+      let offset = 0;
+      const lines = full.split('\n');
+      for (let row = 0; row < lines.length; row++) {
+        const line = lines[row]!;
+        const start = offset; offset += line.length + 1;
+        if (!line.trim()) continue;
+        let before = row - 1;
+        while (before >= 0 && !lines[before]!.trim()) before--;
+        if (before < 0 || !/^\s*└[─┴┘┬┤├┼│ ◄►▲▼]+$/.test(lines[before]!)) continue;
+        const shown = full.slice(start);
+        const proof = assistantTextProof(tail, shown, screen.clippedEnd ? 'prefix' : 'exact', findDisplayMath(tail));
+        if (!proof) continue;
+        // Reuse the same exact proof, table transformations and code protection
+        // for the suffix. Mapping remains in the original physical screen.
+        const delta = start - prefix.length;
+        const suffixScreen = { ...screen, text: shown, clippedStart: false };
+        const result = verifySourceForm(tail, suffixScreen, undefined, allowClipped);
+        if (!result) continue;
+        const visible = result.visible.map(block => ({ ...block, start: block.start + delta, end: block.end + delta }));
+        const keep = visible.flatMap((block, index) => block.start >= 0 ? [index] : []);
+        const inline = inlineMath ? verifiedInline(message, tail, suffixScreen, allowClipped, '') : [];
+        return { approved: keep.map(index => result.approved[index]!), visible: keep.map(index => visible[index]!),
+          native: result.native.map(block => ({ ...block, start: block.start + delta, end: block.end + delta })).filter(block => block.start >= 0),
+          inline: inline.map(block => ({ ...block, start: block.start + delta, end: block.end + delta })).filter(block => block.start >= 0) };
+      }
+    }
+  }
 }
 
 /** All visible assistant text must agree with one uniquely identified session. */
-export function matchCodex(snapshot: ScreenSnapshot, sessions: CodexSession[], options: { leadingContext?: string; allowClipped?: boolean; inlineMath?: boolean } = {}): MatchResult {
+export function matchCodex(snapshot: ScreenSnapshot, sessions: CodexSession[], options: { leadingContext?: string; allowClipped?: boolean; inlineMath?: boolean; framed?: boolean } = {}): MatchResult {
   const continuation = continuationSource(options.leadingContext ?? '');
   const heading = continuation?.heading;
-  const screenRegions = assistantRegions(snapshot, heading);
+  const screenRegions = assistantRegions(snapshot, heading, options.framed);
   // Include every candidate, even unmatched ones: adding/changing a message can
   // change which session is unique. The native host uses these bounds to keep
   // verified images stable while unrelated input changes below the messages.

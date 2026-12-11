@@ -1,6 +1,6 @@
 {
   "name": "agent-math-terminal",
-  "version": "0.2.0-preview.33",
+  "version": "0.2.0-preview.34",
   "private": true,
   "type": "module",
   "description": "LaTeX and math rendering for Codex CLI and Claude Code in Windows Terminal.",
@@ -39,6 +39,7 @@
     "test:windows-environments": "node scripts/test-windows-environments.mjs",
     "test:windows-live-environments": "node scripts/test-windows-live-environments.mjs",
     "test:windows-redraw": "node scripts/test-windows-redraw.mjs",
+    "test:windows-side": "node scripts/test-windows-side.mjs",
     "test:windows-package": "node scripts/test-windows-package.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",

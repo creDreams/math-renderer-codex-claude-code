@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { HistoryIndex, type HistoryResolution } from '../../adapter-codex/src/history-index.js';
 import { claudeHistoryAdapter } from '../../adapter-claude/src/history.js';
 import { isClaudeScreen } from '../../adapter-claude/src/matcher.js';
+import {validatePanels, resolvePanels, type PanelRange} from './panels.js';
 
 if (!parentPort) throw new Error('History index requires a worker thread');
 const port = parentPort;
@@ -42,18 +43,27 @@ port.on('message', async message => {
     await codex.close(); await claude?.close(); port.close(); return;
   }
   if (message.type !== 'resolve') return;
-  const useClaude=workerData.claudeHome && isClaudeScreen(message.text, message.leadingContext);
+  let panels: PanelRange[] | undefined;
+  try { panels = validatePanels(message.text, message.panels); }
+  catch {
+    port.postMessage({type:'resolved', id:message.id, pending:false,
+      revision:codex.revision, metrics:codex.metrics,
+      match:{state:'waiting', regions:[], sourceRanges:[]}});
+    return;
+  }
+  const useClaude=!panels && workerData.claudeHome && isClaudeScreen(message.text, message.leadingContext);
   if (useClaude) {
     if (!claude) { claude = new HistoryIndex(workerData.claudeHome, workerData.cacheDirectory,
       workerData.inlineMath === true, claudeHistoryAdapter); void scan(); }
   }
   const index=useClaude ? claude! : codex;
-  const key = createHash('sha256').update(index.directory).update('\0').update(message.text).update('\0').update(message.leadingContext ?? '').digest('hex');
+  const key = createHash('sha256').update(index.directory).update('\0').update(message.text).update('\0').update(message.leadingContext ?? '').update(JSON.stringify(panels ?? null)).digest('hex');
   if (!active || active.key !== key || active.revision !== index.revision) {
     active?.controller.abort();
     const controller = new AbortController();
     active = { key, revision: index.revision, controller,
-      result: index.resolve(message.text, message.leadingContext, controller.signal).catch(error => {
+      result: (panels ? resolvePanels(message.text, panels, text => index.resolve(text, '', controller.signal, true)) :
+        index.resolve(message.text, message.leadingContext, controller.signal)).catch(error => {
         if (controller.signal.aborted) return undefined;
         throw error;
       }) };

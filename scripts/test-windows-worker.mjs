@@ -29,6 +29,15 @@ if (mode !== 'blocked-input' && mode !== 'startup-stall') {
       result.verifiedRanges = [];
       result.formulas = [{startRow:0,endRow:0,width:1,height:1,imageId:'a'.repeat(64),png:'AA=='}];
     }
+    if (mode.startsWith('panel-')) {
+      if (!value.panels || value.panels.length !== 2) process.exit(1);
+      result.sourceRanges = [{startRow:0,endRow:1},{startRow:2,endRow:3}];
+      const f = {startRow:0,endRow:1,width:100,height:28,imageId:'a'.repeat(64),png:'AA=='};
+      if (mode === 'panel-crossing') { f.startRow=1; f.endRow=2; }
+      if (mode === 'panel-wide') f.width=701;
+      if (mode === 'panel-right') { f.startRow=2; f.endRow=3; }
+      result.formulas = [f];
+    }
     if (mode.startsWith('inline-')) {
       const f = {startRow:0,endRow:0,startColumn:2,endColumn:14,visibleText:'x² + y² = r²',kind:'inline',offsetY:2,
         width:100,height:20,imageId:'a'.repeat(64),png:'AA=='};
