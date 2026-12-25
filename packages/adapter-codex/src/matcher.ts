@@ -7,6 +7,8 @@ import { markdownPresentations } from './markdown-presentation.js';
 import { findCodeRanges } from '../../core/src/markdown-code.js';
 import { displayMatches } from './display-presentation.js';
 import { nativeDisplayKey } from './native-display.js';
+import { verifyLocalDisplays } from './local-display.js';
+import { LruCache } from '../../core/src/lru.js';
 
 export interface CodexSession {
   id: string;
@@ -17,7 +19,7 @@ export interface CodexSession {
 export interface MatchResult {
   regions: FormulaRegion[];
   sourceRanges: { startRow: number; endRow: number }[];
-  /** Candidates actually checked against the unique source session. */
+  /** Complete candidates or the exact rows of independently verified blocks. */
   verifiedRanges?: { startRow: number; endRow: number }[];
   state: 'waiting' | 'matched' | 'ambiguous';
   sessionId?: string;
@@ -121,13 +123,23 @@ function presentationLines(text: string, leadingContext = '') {
   }).filter(line => line.visible);
 }
 
+const lists = new LruCache<string>(64, 4 * 1024 * 1024);
+const tables = new LruCache<string>(64, 4 * 1024 * 1024);
 function renderedLists(text: string): string {
-  return presentationLines(text).map(line => line.protected ? line.text : line.text.replace(/^- (?=\S)/, '• ')).join('\n');
+  if (!/^- \S/m.test(text)) return text;
+  const previous = lists.get(text);
+  if (previous !== undefined) return previous;
+  const result = presentationLines(text).map(line => line.protected ? line.text : line.text.replace(/^- (?=\S)/, '• ')).join('\n');
+  lists.set(text, result, (text.length + result.length) * 2);
+  return result;
 }
 
 /** Known rectangular pipe tables render as ordered cell text and decorative
  * rules. Verify every cell, including when the viewport starts in the last row. */
 function renderedTables(text: string): string {
+  if (!/^\|/m.test(text)) return text;
+  const previous = tables.get(text);
+  if (previous !== undefined) return previous;
   const lines = presentationLines(text), output: string[] = [];
   const cells = (index: number) => {
     const line = lines[index];
@@ -144,12 +156,20 @@ function renderedTables(text: string): string {
     if (row) { output.push(lines[index]!.text); continue; } // malformed table: retain literal source
     output.push(...rows.map(cells => cells.join(' '))); index = end - 1;
   }
-  return output.join('\n');
+  const result = output.join('\n');
+  tables.set(text, result, (text.length + result.length) * 2);
+  return result;
 }
 
 function withoutTableRules(text: string, leadingContext = ''): string {
   return presentationLines(text, leadingContext).map(line => !line.protected && /^[━─]+(?:\s+[━─]+)*\s*$/.test(line.text.trim())
     ? ' '.repeat(line.text.length) : line.text).join('\n');
+}
+
+function gapMatches(source: string, shown: string): boolean {
+  if (assistantTextMatches(source, shown)) return true;
+  const tables = renderedTables(source);
+  return tables !== source && assistantTextMatches(tables, withoutTableRules(shown));
 }
 
 /** Recover the actual preceding role boundary from bounded, read-only UIA context. */
@@ -159,8 +179,13 @@ function continuationSource(context: string): { heading: string; prefix: string 
     const line = lines[index]!;
     if (!line.trim()) continue;
     if (footer(line)) return;
-    if (!line.startsWith('  ')) return line.startsWith('• ')
-      ? { heading: line.slice(2), prefix: lines.slice(index).map(line => line.slice(2)).join('\n') + '\n' } : undefined;
+    if (!line.startsWith('  ')) {
+      if (!line.startsWith('• ')) return;
+      // UIA normally includes the final CRLF. A second newline would split a
+      // formula or paragraph exactly where the viewport starts.
+      const prefix = lines.slice(index).map(line => line.slice(2)).join('\n');
+      return { heading: line.slice(2), prefix: context.endsWith('\n') ? prefix : prefix + '\n' };
+    }
   }
 }
 
@@ -314,6 +339,7 @@ function verifiedInline(message: string, form: string, screen: AssistantRegion, 
 
 function verifiedFormulas(message: string, screen: AssistantRegion, cwd: string, heading?: string, allowClipped = false, leadingContext = '', inlineMath = false) {
   const forms = new Set([message, ...markdownPresentations(message, cwd).flatMap(form => [form, renderedLists(form)])]);
+  let tableScreen: AssistantRegion | undefined, tableLeading: string | undefined;
   // Prefer a complete proof in any known presentation before accepting a
   // clipped fallback. A table tail alone must not discard offscreen evidence
   // that also maps the native blocks farther down the same viewport.
@@ -322,8 +348,9 @@ function verifiedFormulas(message: string, screen: AssistantRegion, cwd: string,
     if (exact) return { ...exact, inline: inlineMath ? verifiedInline(message, form, screen, allowClipped, leadingContext) : [] };
     const tables = renderedTables(form);
     if (tables !== form) {
-      const result = verifySourceForm(tables, { ...screen, text: withoutTableRules(screen.text, screen.clippedStart ? leadingContext : '') },
-        heading, allowClipped, withoutTableRules(leadingContext), fallback);
+      tableScreen ??= { ...screen, text: withoutTableRules(screen.text, screen.clippedStart ? leadingContext : '') };
+      tableLeading ??= screen.clippedStart ? withoutTableRules(leadingContext) : '';
+      const result = verifySourceForm(tables, tableScreen, heading, allowClipped, tableLeading, fallback);
       if (result) return { ...result, inline: [] }; // table cell geometry needs separate validation
     }
   }
@@ -331,7 +358,7 @@ function verifiedFormulas(message: string, screen: AssistantRegion, cwd: string,
   // evidence. Independently verify the complete prose/math suffix after that
   // rendered region, retaining the actual assistant role and source heading.
   // Never use this for generic code, or select a matching equation inside code.
-  for (const original of forms) for (const tables of [false, true]) {
+  if (message.includes('mermaid')) for (const original of forms) for (const tables of [false, true]) {
     const form = tables ? renderedTables(original) : original;
     if (tables && form === original) continue;
     const anchor = screen.clippedStart ? heading : screen.text.split('\n').find(line => line.trim());
@@ -374,9 +401,16 @@ function verifiedFormulas(message: string, screen: AssistantRegion, cwd: string,
       }
     }
   }
+  if (allowClipped && (!screen.clippedStart || heading && leadingContext)) {
+    const local = verifyLocalDisplays(message, forms, screen.text, screen.clippedStart ? leadingContext : '', gapMatches);
+    if (local.length) return {
+      approved: local.map(b => b.source), visible: local.map(b => b.visible),
+      local: true, native: [], inline: [],
+    };
+  }
 }
 
-/** All visible assistant text must agree with one uniquely identified session. */
+/** Only draw from one uniquely identified session, at the verified occurrences. */
 export function matchCodex(snapshot: ScreenSnapshot, sessions: CodexSession[], options: { leadingContext?: string; allowClipped?: boolean; inlineMath?: boolean; framed?: boolean } = {}): MatchResult {
   const continuation = continuationSource(options.leadingContext ?? '');
   const heading = continuation?.heading;
@@ -399,7 +433,7 @@ export function matchCodex(snapshot: ScreenSnapshot, sessions: CodexSession[], o
       }
       if (!verified) continue;
       evidence++;
-      verifiedRanges.push({ startRow: screen.startRow, endRow: screen.endRow });
+      if (!verified.local) verifiedRanges.push({ startRow: screen.startRow, endRow: screen.endRow });
       const { approved, visible } = verified;
       if (approved.length !== visible.length) continue;
       const compactDisplays: FormulaRegion[] = [];
@@ -410,6 +444,7 @@ export function matchCodex(snapshot: ScreenSnapshot, sessions: CodexSession[], o
         if (!points.length) continue;
         const startRow = points[0]!.row;
         const endRow = points.at(-1)!.row;
+        if (verified.local) verifiedRanges.push({ startRow, endRow });
         const startColumn = Math.min(...points.map(x => x.column));
         // The remainder of these rows is blank in this verified display block.
         regions.push({ tex: source.tex, startRow, endRow, startColumn, endColumn: snapshot.cols });

@@ -1,6 +1,8 @@
 import { markdownContext } from './markdown-code.js';
+import { LruCache } from './lru.js';
 
 export interface DisplayMath { tex: string; start: number; end: number }
+const cache = new LruCache<DisplayMath[]>(64, 4 * 1024 * 1024);
 
 /** Inner structures such as aligned, split, cases and matrices need an outer block. */
 const environment = /^(?:equation\*?|align\*?|alignat\*?|flalign\*?|gather\*?|multline\*?|eqnarray\*?|displaymath)$/;
@@ -30,6 +32,16 @@ export function findDisplayMath(text: string, leadingContext = ''): DisplayMath[
       .map(block => ({ ...block, start: block.start - prefix.length, end: block.end - prefix.length }));
   }
   if (!text.includes('\\[') && !text.includes('$$') && !text.includes('\\begin{')) return [];
+  // The index, presentation checks and viewport mapping examine the same
+  // source. Return independent results: adapters can reorder their own spans.
+  const hit = cache.get(text);
+  if (hit) return hit.map(span => ({...span}));
+  const blocks = parseDisplayMath(text);
+  cache.set(text, blocks, text.length * 2 + blocks.reduce((n, b) => n + b.tex.length * 2 + 64, 0));
+  return blocks.map(span => ({...span}));
+}
+
+function parseDisplayMath(text: string): DisplayMath[] {
   const context = markdownContext(text), results: DisplayMath[] = [];
   type Scope = (typeof context.containers)[number];
   type Open = { close?: string; name?: string; stack: string[]; start: number; body: string[];

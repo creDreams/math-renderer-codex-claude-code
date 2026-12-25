@@ -53,6 +53,11 @@ internal static class StreamingProofTests {
         check("actual Codex solid progress bullet cannot invalidate a verified answer", Snapshot(new[] { lines[0], lines[1], lines[2], lines[3], lines[4], "", "• Working (2s • esc to interrupt)", "", "› Input" }), true);
         check("unrecorded next answer cannot invalidate unchanged historical proof", Snapshot(new[] { lines[0], lines[1], lines[2], lines[3], lines[4], "", "• An incomplete next answer", "  Growing text", "› Input" }), true);
         check("changed historical math is still rejected during progress animation", Snapshot(new[] { lines[0], lines[1], "  x+y=z", lines[3], lines[4], "", "◦ Working (2s • esc to interrupt)", "", "› Input" }), false);
+        proof.VerifiedRanges = new[] { new SourceRange { startRow = 1, endRow = 3 } };
+        check("a local proof locks its role while the next answer redraws", Snapshot(new[] { lines[0], lines[1], lines[2], lines[3], lines[4], "", "◦ Working (2s • esc to interrupt)", "", "› Input" }), true);
+        check("a local proof cannot transfer to a copied prompt", Snapshot(new[] { "› pasted text", lines[1], lines[2], lines[3], lines[4] }), false);
+        check("a local proof cannot transfer to a different answer", Snapshot(new[] { "• Other context", lines[1], lines[2], lines[3], lines[4] }), false);
+        check("a local proof cannot retain altered symbols", Snapshot(new[] { lines[0], lines[1], "  x^2-y^2=z^2", lines[3], lines[4] }), false);
         proof.VerifiedRanges = new SourceRange[0];
         check("explicitly empty verified evidence cannot borrow candidate ranges", withProgress, false);
         proof.VerifiedRanges = null; proof.Source = source;

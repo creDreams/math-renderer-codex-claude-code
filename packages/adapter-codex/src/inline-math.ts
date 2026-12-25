@@ -1,4 +1,5 @@
-import { findDisplayMath } from '../../core/src/display-math.js';
+import { findDisplayMath, type DisplayMath } from '../../core/src/display-math.js';
+import { LruCache } from '../../core/src/lru.js';
 import { findCodeRanges, type TextRange } from '../../core/src/markdown-code.js';
 import { renderCodexMath, renderCodexSpatialDisplay } from './native-display.js';
 import { displayPresentations } from './display-presentation.js';
@@ -64,30 +65,12 @@ function codePresentation(text: string): string | undefined {
   return ticks && text.endsWith(ticks) ? text.slice(ticks.length, -ticks.length) : undefined;
 }
 
-/** The returned ranges use NFC, whitespace-free visible offsets. They carry
- * protected code through the same exact proof that identifies the answer. */
-export function assistantTextProof(source: string, visible: string, mode: 'exact' | 'prefix' | 'suffix' = 'exact', tracked: TextRange[] = []):
-  { codeRanges: TextRange[]; trackedRanges?: TrackedRange[] } | undefined {
-  const target = compact(visible), displays = findDisplayMath(source);
-  const code = findCodeRanges(source).filter(range => !displays.some(block => range.start >= block.start && range.start < block.end));
-  const literal = compact(source);
-  if (mode === 'exact' ? literal === target : mode === 'prefix' ? literal.startsWith(target) : literal.endsWith(target)) {
-    const offset = mode === 'suffix' ? literal.length - target.length : 0;
-    const offsets = compactOffsets(source, [...code, ...tracked].flatMap(range => [range.start, range.end]));
-    return { codeRanges: code.map(range => ({ start: Math.max(0, offsets.get(range.start)! - offset),
-      end: Math.min(target.length, offsets.get(range.end)! - offset) })).filter(range => range.start < range.end),
-      ...(tracked.length ? { trackedRanges: tracked.map((range, index) => ({ index, start: offsets.get(range.start)! - offset,
-        end: offsets.get(range.end)! - offset })).filter(range => range.start >= 0 && range.end <= target.length) } : {}) };
-  }
-  if (mode !== 'suffix') {
-    // Before the first possible presentation conversion, every character is
-    // literal. Reject a different heading before predicting all its equations.
-    // This matters when many old answers share the same native script hint.
-    const inline = /\\\(|(?<![\\$])\$(?!\$)/.exec(source)?.index ?? source.length;
-    const end = Math.min(code[0]?.start ?? source.length, displays[0]?.start ?? source.length, inline);
-    const initial = compact(source.slice(0, end));
-    if (!target.startsWith(initial) && !(mode === 'prefix' && initial.startsWith(target))) return;
-  }
+// Cache source alternatives only. A new viewport still has to prove every
+// presented character, protected range and tracked occurrence afresh.
+const pieceCache = new LruCache<Piece[]>(64, 4 * 1024 * 1024);
+function sourcePieces(source: string, code: TextRange[], displays: DisplayMath[]) {
+  const known = pieceCache.get(source);
+  if (known) return known;
   const pieces: Piece[] = [];
   let literalStart = 0, index = 0, codeIndex = 0;
   const piece = (start: number, end: number, alternatives: string[], protectedCode = false) => {
@@ -123,11 +106,42 @@ export function assistantTextProof(source: string, visible: string, mode: 'exact
     index = end + close.length;
   }
   pieces.push({ alternatives: [compact(source.slice(literalStart))], start: literalStart, end: source.length, literal: true });
+  const bytes = pieces.reduce((sum, part) => sum + 96 +
+    part.alternatives.reduce((n, value) => n + 32 + value.length * 2, 0), source.length * 2);
+  pieceCache.set(source, pieces, bytes);
+  return pieces;
+}
+
+/** The returned ranges use NFC, whitespace-free visible offsets. They carry
+ * protected code through the same exact proof that identifies the answer. */
+export function assistantTextProof(source: string, visible: string, mode: 'exact' | 'prefix' | 'suffix' = 'exact', tracked: TextRange[] = []):
+  { codeRanges: TextRange[]; trackedRanges?: TrackedRange[] } | undefined {
+  const target = compact(visible), displays = findDisplayMath(source);
+  const code = findCodeRanges(source).filter(range => !displays.some(block => range.start >= block.start && range.start < block.end));
+  const literal = compact(source);
+  if (mode === 'exact' ? literal === target : mode === 'prefix' ? literal.startsWith(target) : literal.endsWith(target)) {
+    const offset = mode === 'suffix' ? literal.length - target.length : 0;
+    const offsets = compactOffsets(source, [...code, ...tracked].flatMap(range => [range.start, range.end]));
+    return { codeRanges: code.map(range => ({ start: Math.max(0, offsets.get(range.start)! - offset),
+      end: Math.min(target.length, offsets.get(range.end)! - offset) })).filter(range => range.start < range.end),
+      ...(tracked.length ? { trackedRanges: tracked.map((range, index) => ({ index, start: offsets.get(range.start)! - offset,
+        end: offsets.get(range.end)! - offset })).filter(range => range.start >= 0 && range.end <= target.length) } : {}) };
+  }
+  if (mode !== 'suffix') {
+    // Before the first possible presentation conversion, every character is
+    // literal. Reject a different heading before predicting all its equations.
+    // This matters when many old answers share the same native script hint.
+    const inline = /\\\(|(?<![\\$])\$(?!\$)/.exec(source)?.index ?? source.length;
+    const end = Math.min(code[0]?.start ?? source.length, displays[0]?.start ?? source.length, inline);
+    const initial = compact(source.slice(0, end));
+    if (!target.startsWith(initial) && !(mode === 'prefix' && initial.startsWith(target))) return;
+  }
+  const pieces = sourcePieces(source, code, displays);
   const offsets = tracked.length ? compactOffsets(source, [...tracked, ...pieces].flatMap(range => [range.start, range.end])) : new Map<number, number>();
   // Reversing both sides turns suffix verification into the same bounded walk.
   const reverse = (text: string) => text.split('').reverse().join('');
   const expected = mode === 'suffix' ? reverse(target) : target;
-  const sequence = mode === 'suffix' ? pieces.reverse().map(piece => ({ ...piece, alternatives: piece.alternatives.map(reverse) })) : pieces;
+  const sequence = mode === 'suffix' ? [...pieces].reverse().map(piece => ({ ...piece, alternatives: piece.alternatives.map(reverse) })) : pieces;
   const proof = (state: ProofState) => ({ codeRanges: mode === 'suffix'
     ? state.code.map(range => ({ start: target.length - range.end, end: target.length - range.start })) : state.code,
     ...(tracked.length ? { trackedRanges: mode === 'suffix'

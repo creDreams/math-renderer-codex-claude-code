@@ -65,7 +65,7 @@ function deriveMarkdown(text: string, cwd = ''): Presentation {
   type Edit = { start: number; end: number; replacement?: string };
   const remove: Edit[] = [], headings: Edit[] = [];
   const links: { start: number; end: number }[] = [];
-  const pathLinks: Edit[] = [];
+  const pathLinks: Edit[] = [], destinations: Edit[] = [], rules: Edit[] = [];
   const tree = fromMarkdown(masked);
   const definitions = new Map(tree.children.filter(node => node.type === 'definition').map(node => [node.identifier, node.url]));
   const visit = (node: ReturnType<typeof fromMarkdown>['children'][number]) => {
@@ -84,11 +84,20 @@ function deriveMarkdown(text: string, cwd = ''): Presentation {
         const path = url === undefined ? undefined : localLinkPath(url, cwd);
         pathLinks.push({ start, end: labelStart }, { start: labelEnd, end,
           ...(path === undefined ? {} : { replacement: ` (${path})` }) });
+        // A terminal without hyperlink support prints the actual destination
+        // next to the label. Autolinks already show it. Never strip unknown
+        // parenthesized text or accept a different destination.
+        const target = url && /^https?:\/\//i.test(url) && text.slice(labelStart, labelEnd) !== url ? url : path;
+        destinations.push({ start, end: labelStart }, { start: labelEnd, end,
+          ...(target === undefined ? {} : { replacement: ' (' + target + ')' }) });
       }
     } else if (node.type === 'definition') {
       // A resolved reference definition supplies metadata, not visible prose.
       links.push({ start, end });
       pathLinks.push({ start, end });
+      destinations.push({ start, end });
+    } else if (node.type === 'thematicBreak') {
+      rules.push({ start, end, replacement: '———' });
     }
     if (node.type === 'emphasis' || node.type === 'strong') {
       const size = node.type === 'strong' ? 2 : 1;
@@ -116,8 +125,18 @@ function deriveMarkdown(text: string, cwd = ''): Presentation {
   };
   const styled = apply([...remove, ...headings]);
   const linkLabels = links.length ? apply([...remove, ...headings, ...links]) : styled;
-  const forms = [...new Set([styled, linkLabels, apply([...remove]), apply([...remove, ...links]),
-    apply([...remove, ...headings, ...pathLinks]), apply([...remove, ...pathLinks])])];
+  // Keep the number of layouts independent of the number of links/rules.
+  const layouts = new Set([styled, linkLabels]);
+  for (const headingEdits of [[], headings]) {
+    const style = [...remove, ...headingEdits];
+    for (const linkEdits of [destinations, links, pathLinks, []]) {
+      const edits = [...style, ...linkEdits];
+      layouts.add(apply(edits));
+      if (rules.length) layouts.add(apply([...edits, ...rules]));
+    }
+    if (!headings.length) break;
+  }
+  const forms = [...layouts];
   const result = { styled, linkLabels, forms };
   cache.set(key, result, (key.length + forms.reduce((size, form) => size + form.length, 0)) * 2);
   return result;

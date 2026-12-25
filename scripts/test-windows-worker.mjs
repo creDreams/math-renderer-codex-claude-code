@@ -25,6 +25,13 @@ if (mode !== 'blocked-input' && mode !== 'startup-stall') {
     if (mode === 'null-formula') result.formulas = [null];
     if (mode === 'outside-proof') result.sourceRanges = [{startRow:0,endRow:999}];
     if (mode === 'unverified-range') result.verifiedRanges = [{startRow:0,endRow:1}];
+    if (mode.startsWith('local-')) {
+      result.sourceRanges = [{startRow:0,endRow:3},{startRow:4,endRow:5}];
+      result.verifiedRanges = [{startRow:1,endRow:3}];
+      if (mode === 'local-reversed') result.verifiedRanges = [{startRow:3,endRow:1}];
+      if (mode === 'local-crossing') result.verifiedRanges = [{startRow:1,endRow:5}];
+      result.formulas = [{startRow:mode==='local-outside'?0:1,endRow:3,width:100,height:28,imageId:'a'.repeat(64),png:'AA=='}];
+    }
     if (mode === 'unverified-formula') {
       result.verifiedRanges = [];
       result.formulas = [{startRow:0,endRow:0,width:1,height:1,imageId:'a'.repeat(64),png:'AA=='}];

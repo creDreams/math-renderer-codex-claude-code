@@ -110,9 +110,9 @@ namespace AgentMath {
                 if (range == null || range.startRow < 0 || range.endRow < range.startRow || range.endRow >= capture.Lines.Length) return false;
             if (message.verifiedRanges != null) foreach (var range in message.verifiedRanges) {
                 bool candidate = false;
-                if (range == null) return false;
+                if (range == null || range.startRow < 0 || range.endRow < range.startRow) return false;
                 if (message.sourceRanges != null) foreach (var source in message.sourceRanges)
-                    if (range.startRow == source.startRow && range.endRow == source.endRow) { candidate = true; break; }
+                    if (range.startRow >= source.startRow && range.endRow <= source.endRow) { candidate = true; break; }
                 if (!candidate) return false;
             }
             foreach (var formula in formulas) {

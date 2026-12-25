@@ -109,6 +109,19 @@ internal static class WorkerBridgeTests {
                     bridge.Failed && bridge.Latest == null);
             }
         }
+        foreach (var mode in new[] { "local-normal", "local-outside", "local-crossing", "local-reversed" }) {
+            using (var bridge = new WorkerBridge(args[0], mode)) {
+                var capture = Snapshot(13);
+                capture.Lines = new[] { "• First", "  \\[", "  x^2", "  \\]", "• Second", "  Some text" };
+                capture.Rows = new Rectangle[capture.Lines.Length];
+                for (int n = 0; n < capture.Rows.Length; n++) capture.Rows[n] = new Rectangle(0, n * 28, 1400, 28);
+                capture.Text = String.Join("\r\n", capture.Lines);
+                Wait(() => bridge.Ready); bridge.Send(capture);
+                Wait(() => bridge.Failed || bridge.Latest != null);
+                Check("local display proof validation: " + mode, mode == "local-normal" ?
+                    !bridge.Failed && bridge.Latest.Formulas.Length == 1 : bridge.Failed && bridge.Latest == null);
+            }
+        }
         foreach (var mode in new[] { "panel-left", "panel-right", "panel-crossing", "panel-wide" }) {
             using (var bridge = new WorkerBridge(args[0], mode)) {
                 var capture = Snapshot(12);

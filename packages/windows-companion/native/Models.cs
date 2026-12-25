@@ -69,6 +69,13 @@ namespace AgentMath {
             foreach (var range in anchors) {
                 if (range.startRow < 0 || range.endRow < range.startRow || range.endRow >= source.Lines.Length) return null;
                 first = Math.Min(first, range.startRow); last = Math.Max(last, range.endRow);
+                // For a locally verified block also lock everything back to
+                // its role boundary. Only an unchanged original image can be
+                // carried; these extra rows never authorize another image.
+                if (result.VerifiedRanges != null && result.SourceRanges != null)
+                    foreach (var candidate in result.SourceRanges)
+                        if (candidate.startRow <= range.startRow && candidate.endRow >= range.endRow)
+                            first = Math.Min(first, candidate.startRow);
             }
             while (last >= first && source.Lines[last].Trim().Length == 0) last--;
             if (last < first) return null;
